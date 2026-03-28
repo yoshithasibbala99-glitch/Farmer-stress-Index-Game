@@ -11,16 +11,29 @@ st.title("🌾 Farmer Stress Map (AP & Karnataka)")
 # ======================
 df = pd.read_excel("agri_dataset_500_samples.xlsx")
 
+# Aggregate district level
 df = df.groupby("Region").mean(numeric_only=True).reset_index()
-df["Region"] = df["Region"].str.upper().str.strip()
 
 # ======================
 # LOAD SHAPEFILE
 # ======================
 gdf = gpd.read_file("ap_kar_shapefile.shp")
 
+# Rename column
 gdf = gdf.rename(columns={"shapeName": "Region"})
+
+# ======================
+# FIX REGION NAMES (IMPORTANT 🔥)
+# ======================
+
+# Dataset cleanup
+df["Region"] = df["Region"].str.upper().str.strip()
+
+# Shapefile cleanup
 gdf["Region"] = gdf["Region"].str.upper().str.strip()
+
+# Remove "DISTRICT" word if present
+gdf["Region"] = gdf["Region"].str.replace(" DISTRICT", "", regex=False)
 
 # ======================
 # MERGE
@@ -30,16 +43,27 @@ geo_df = gdf.merge(df, on="Region")
 st.write("Merged rows:", len(geo_df))
 
 # ======================
-# PROCESS ONLY IF DATA EXISTS
+# IF MERGE FAILS → DEBUG
 # ======================
-if not geo_df.empty:
+if geo_df.empty:
+    st.error("❌ Merge failed. Region names do not match.")
+
+    st.write("Shapefile Regions:", gdf["Region"].unique())
+    st.write("Dataset Regions:", df["Region"].unique())
+
+# ======================
+# CONTINUE IF SUCCESS
+# ======================
+else:
 
     cols = ["Rainfall","Price","Cost","Yield","Irrigation"]
 
     scaler = MinMaxScaler()
     geo_df[cols] = scaler.fit_transform(geo_df[cols])
 
-    # FSI
+    # ======================
+    # FSI CALCULATION
+    # ======================
     geo_df["FSI"] = (
         (1 - geo_df["Rainfall"]) +
         (1 - geo_df["Yield"]) +
@@ -48,12 +72,16 @@ if not geo_df.empty:
         geo_df["Irrigation"]
     ) / 5
 
-    # Classification
+    # ======================
+    # CLASSIFY
+    # ======================
     geo_df["Stress"] = pd.qcut(
         geo_df["FSI"], 3, labels=["Low","Medium","High"]
     )
 
-    # Map
+    # ======================
+    # MAP
+    # ======================
     geo_df["geometry"] = geo_df["geometry"].simplify(0.05)
 
     fig, ax = plt.subplots()
@@ -61,6 +89,3 @@ if not geo_df.empty:
 
     plt.title("Farmer Stress Map")
     st.pyplot(fig)
-
-else:
-    st.error("❌ Merge failed. Region names do not match.")
